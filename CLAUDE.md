@@ -152,7 +152,8 @@ Do not change the drift table, the L4A model files or the overrides without aski
   2026-11-27: all 12,080 tiles done (5 needed one retry after the DPS "Unable to locate
   credentials" error). Tables: `output/gedi_pa_change_cells_drift_v1.parquet` and
   `output/gedi_pa_change_cells_drift_v1_combined.parquet` (the `main` tables are kept unchanged).
-- **label-tile v1** (disturbance labels, `label_tile/`): **process 255**, registered 2026-11-30. Submit with
+- **label-tile v2** (disturbance labels, `label_tile/`): **process 260** (v1 = process 255 failed on DPS: image lacked
+  libexpat1; DPS kept the old image after a `:main` rebuild, so image changes need a new version). Submit with
   `dps/submit_labels.py` (inputs: tile, s3:// URL of the tile's drift-v1 shot file; job log
   `dps/label_jobs.csv`; done = `dist_summary_<tile>.json` under `dps_output/gedi-pa-change-label-tile*`).
   11,125 tiles have drift-v1 shot files. Brazil (786 tiles) was labelled on the Hub with
