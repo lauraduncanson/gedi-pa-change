@@ -32,6 +32,12 @@ $graph:
         or the matching_inputs folder from matching/prep_global_inputs.py (then <prefix>/<region>/)
       label: Input folder
       type: string
+    ps_model:
+      doc: Propensity model. linear = her code (glm without family, a linear probability
+        model; same matches as v6). logit = binomial glm, matching on the logit with
+        a 0.2 SD caliper.
+      label: Propensity model
+      type: string
   outputs:
     out:
       type: Directory
@@ -45,6 +51,7 @@ $graph:
         n_cores: n_cores
         part: part
         input_prefix: input_prefix
+        ps_model: ps_model
       out:
       - outputs_result
 - class: CommandLineTool
@@ -85,6 +92,11 @@ $graph:
       inputBinding:
         position: 5
         prefix: --input_prefix
+    ps_model:
+      type: string
+      inputBinding:
+        position: 6
+        prefix: --ps_model
   outputs:
     outputs_result:
       outputBinding:
@@ -98,12 +110,13 @@ s:contributor:
   s:name: lauraiduncanson, leitoldv
 s:citation: https://github.com/lauraduncanson/gedi-pa-change.git
 s:codeRepository: https://github.com/lauraduncanson/gedi-pa-change.git
-s:commitHash: 49a5a49fef01b519a65a34b8ee77d07c77653d4e
-s:dateCreated: 2026-11-26
+s:commitHash: f42567223d9d43607add6cfb9157928f3716fdb7
+s:dateCreated: 2026-11-30
 s:license: https://raw.githubusercontent.com/lauraduncanson/gedi-pa-change/refs/heads/main/LICENSE
 s:softwareVersion: 1.0.0
-s:version: v6
-s:releaseNotes: None
+s:version: v7
+s:releaseNotes: v7 adds ps_model (linear = v6 matches; logit = binomial, logit-scale
+  caliper 0.2 SD)
 s:keywords: ogc, gedi, protected areas, matching
 $namespaces:
   s: https://schema.org/
