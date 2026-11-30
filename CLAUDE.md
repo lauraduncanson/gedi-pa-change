@@ -211,6 +211,30 @@ Global steps 1-3 built only from global layers, then her V3 step 4 (DPS v4) with
   established, no UNESCO-MAB). **Controls:** cell centre more than 10 km from every WDPA polygon
   (any status), as in her Brazil V3.
 
+## Matching: propensity model (Laura, 2026-11-30; handoff `claude_code_handoff_matching_disturbance.md`)
+
+- **Finding:** the matching code (Veronika's Brazil pipeline and the 2023 global `matching_func.R`
+  by Mengyu Liang) calls `glm()` without `family`, so propensity scores come from a **linear
+  probability model** (Gaussian glm) in the pre-filter, the score and the `match_on` model. The 2023
+  Nature Communications methods say logistic: text and code disagree. Veronika found that
+  `family = binomial` alone left very few PAs balanced; Mengyu reportedly chose linear for that reason.
+- **Caution:** the pipeline's pre-filter and any caliper were tuned on linear scores. A fair logistic
+  run matches on the logit (linear predictor), caliper ~0.2 SD of the logit, re-tuned pre-filter.
+- **Decision rule (fixed before looking at change/DiD):** Brazil, (a) linear as now vs (b) logistic set
+  up properly. Per PA, SMD between PA cells and matched controls for every matching covariate;
+  balanced if all |SMD| < 0.25 (also report < 0.1). Compare number and share of PAs balanced and the
+  area they cover; pick the model that balances more PAs/area. **Never use DiD or biomass change to
+  decide.** The same criterion decides with vs without L4B.
+- **If linear is chosen:** new paper states "propensity scores estimated with a linear probability
+  model, which gave better covariate balance than logistic regression", comparison in the supplement.
+  The 2023 paper's methods text needs correcting; Laura is handling that with co-authors.
+- Other known issues (separate from the model): biome/ecoregion strata never apply when numeric (fixed
+  for the global run, factors); her Step 5 rasterizes matches (use `did_country.py`); her pair check
+  uses UID as pair id but UID restarts per PA; Step 4 reads hard-coded abarenblitt paths.
+- **Do not change matching code or submit matching jobs for this until Laura says go.** Possible
+  next task (only when asked): a balance-comparison script (per-PA SMDs for two runs, pass rates at
+  0.25 and 0.1, balanced area, side by side).
+
 ## Control buffer test: 2 km vs 10 km (Laura, 2026-11-26; decided before running)
 
 Her rule excludes controls within 10 km of any WDPA polygon. In heavily protected countries this
@@ -341,6 +365,43 @@ Implemented in `analysis/did_country.py` and `analysis/rtm_check.py`; commands i
    `INPUT_covariates_2020/gedi_l4b.tif` and the four `INPUT_covariates_2020/BRA_*_frac_1km.tif`
    layers (deforestation, degradation-other, degradation-fire, fire-only, 2022-2024); a cell is
    undisturbed when all four are 0.
+
+## Disturbance attribution (Laura, 2026-11-30; design decided, do not change without asking)
+
+Question: how much of observed mean/total biomass change (protected and counterfactual) comes from
+visible disturbance, recovery after earlier disturbance, and undisturbed forest; and is the DiD due to
+less disturbed area or less loss within the same kind of forest?
+- **Footprint-level only, no 1 km cell thresholds** (Laura does not want a cell-threshold version,
+  not even as a check).
+- **Layers (30 m):** JRC TMF v1.2025 DeforestationYear and DegradationYear (Source Cooperative, read
+  over HTTPS); UMD GFC lossyear v1.12 (`/home/jovyan/shared-buckets/leitoldv/Hansen_GFC2024`, ends
+  2024). Fire layers and RADD/GLAD alerts deferred.
+- **Pixel:** disturbed 2019-2025 if a TMF deforestation/degradation year or GFC loss year is in the
+  window; type `defor` (TMF deforestation or GFC loss) or `degr` (TMF degradation only); patches < 6
+  pixels (8-connected) removed. Prior disturbance = same sources, 2001-2018.
+- **Footprint:** 3 x 3 pixel window; disturbed if >= 2 of 9 pixels disturbed; year = earliest; timing
+  per shot before / after / same_year. Recovering = not disturbed and >= 2 prior-disturbed pixels.
+  Otherwise undisturbed.
+- **Area shares:** disturbed / prior pixel counts per 1 km EASE2 cell, summed over a group's cells.
+- **Decomposition** per group (PA cells or their matched controls), by country:
+  mean change = sum_k share_k x change_k, k = undisturbed, recovering, defor, degr. Undisturbed /
+  recovering: T2 mean - T1 mean of that class. Defor/degr: T2 footprints disturbed before the shot
+  minus T1 footprints over pixels disturbed after the shot (loss per disturbed ha). Same-year shots
+  excluded. DiD = composition (sum (share_P - share_C) x change_P) + within (sum share_C x
+  (change_P - change_C)). Strata need >= 30 footprints per period; defor/degr fall back to the pooled
+  disturbed change. CIs: bootstrap over PAs.
+- **Metric:** `agbd_c` headline; `agbd` and `rh98_c` also reported.
+- **Code** (bundle `disturbance_attribution.zip`, meant to be unzipped at the repo root):
+  `label_tile/label_tile.py` (labels footprints from the drift-v1 shot files), `build_index.py`
+  (`disturbance_index.json`), `run_local.py` (one country on the Hub), Containerfile /
+  `algorithm_config.yml` / `.github/workflows/label-tile.yml` (DPS), `analysis/attribution.py`
+  (`country`, `combine`), `figures/04_attribution.ipynb` (Figs 8-9). Tested on synthetic data only.
+- **Run order (only when Laura says go):** build_index `--check` (report file counts, layers open);
+  Brazil via `run_local.py`, check some `dist_summary_*.json`; `attribution.py country` then
+  `combine`, then the figures; global on DPS (tile -> drift-v1 shots-file s3:// URL map; ask before
+  submitting).
+- Not yet verified: TMF folder names on Source Cooperative; GFC copy's s3:// path from DPS;
+  `pa_attributes.csv` must exist for Tg totals.
 
 ## Working style
 
