@@ -1,6 +1,11 @@
 FROM python:3.12-slim
+# rasterio's wheel needs libexpat (not in the slim image); DPS jobs failed on import without it.
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY ./label_tile/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
+# fail the build, not the DPS job, if a library is missing
+RUN python -c "import rasterio, rasterio.features, pyproj, scipy.ndimage, pandas, pyarrow, s3fs, boto3; print('imports ok', rasterio.__version__)"
 COPY ./label_tile/disturbance_index.json /app/disturbance_index.json
 ENV GEDI_PA_DIST_INDEX=/app/disturbance_index.json
 COPY ./label_tile/label_tile.py /usr/local/bin/label_tile.py
