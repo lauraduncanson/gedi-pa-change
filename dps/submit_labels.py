@@ -58,7 +58,16 @@ def submit(a):
     submitted = set() if a.resubmit else {r["tile"] for r in jobs()}
     if a.resubmit and not a.tiles:
         raise SystemExit("--resubmit needs --tiles (never resubmit everything)")
-    todo = [t for t in tiles if t in shots and t not in done and t not in submitted]
+    local = set()
+    if a.skip_local:  # tiles labelled on the Hub (run_local.py), e.g. Brazil
+        import glob
+        local = {os.path.basename(f)[len("dist_summary_"):-len(".json")]
+                 for f in glob.glob(os.path.join(a.skip_local, "dist_summary_*.json"))}
+        print(f"{len(local)} tiles already labelled locally in {a.skip_local}: skipped")
+    todo = [t for t in tiles if t in shots and t not in done and t not in submitted and t not in local]
+    if a.random:
+        import random
+        random.Random(a.random).shuffle(todo)
     if a.limit:
         todo = todo[:a.limit]
     print(f"{len(shots)} tiles with shot files; {len(done)} done; {len(submitted)} already submitted; "
@@ -134,6 +143,9 @@ def main():
     s.add_argument("--limit", type=int)
     s.add_argument("--resubmit", action="store_true")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--random", type=int, default=None, help="seed: pick --limit tiles at random")
+    s.add_argument("--skip-local", default=None,
+                   help="folder of dist_summary_<tile>.json labelled on the Hub; those tiles are not submitted")
     sub.add_parser("status")
     c = sub.add_parser("collect")
     c.add_argument("--out", default="/home/jovyan/GEDI/results/disturbance")
