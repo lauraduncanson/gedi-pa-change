@@ -2,7 +2,9 @@
 source("fig_setup.R")
 options(repr.plot.width = 12, repr.plot.height = 8, repr.plot.res = 120)
 d <- load_inputs()
-cont <- d$pa %>% distinct(iso3, continent)
+cont <- d$pa %>% filter(metric == MAIN, !is.na(continent)) %>% group_by(iso3, continent) %>%
+  summarise(a = sum(area_scaled_ha), .groups = "drop_last") %>% slice_max(a, n = 1, with_ties = FALSE) %>%
+  ungroup() %>% select(iso3, continent)  # one continent per country: the one holding most PA area
 cm <- d$country %>% filter(metric == MAIN) %>% left_join(d$boot_country %>% filter(metric == MAIN), by = c("metric", "iso3")) %>%
   left_join(cont, by = "iso3")
 
@@ -56,7 +58,7 @@ f6 <- ggplot(gl, aes(x = label, y = Pg, fill = label)) +
   facet_wrap(~ quantity, scales = "free_y") +
   scale_fill_manual(values = c("grey60", "#2166ac", "#92c5de", "#053061"), guide = "none") +
   labs(x = NULL, y = "Pg AGB, T1 to T2", title = "Global protected-area biomass: stock change and avoided loss",
-       caption = "Error bars: bootstrap 95% CI (uncorrected and central only). Low/high: 95% bounds of the drift rate.") +
+       caption = "Error bars: bootstrap 95% CI over PAs. Low/high: 95% bounds of the drift rate.") +
   theme_fig() + theme(axis.text.x = element_text(angle = 20, hjust = 1))
 f6
 save_fig(f6, "fig6_global_sensitivity", 10, 5.5)
