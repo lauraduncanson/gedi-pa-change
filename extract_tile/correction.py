@@ -80,13 +80,18 @@ class Drift:
             d = d + np.where(years == y, np.interp(cover, self.mid, off), 0.0)
         return d
 
-    def correction(self, cover, year, which="central"):
-        """Metres to add to every RH percentile; 0 where cover is missing."""
+    def correction(self, cover, year, which="central", reference="T1"):
+        """Metres to add to every RH percentile; 0 where cover is missing.
+        reference "T1": relative to the mean drift over T1 shots (drift-v1; T1 means unchanged);
+        a year (e.g. 2019): relative to that year's drift, i.e. every year put on its ground finding."""
         cover = np.asarray(cover, float)
         ok = np.isfinite(cover)
         c = np.where(ok, cover, 0.0)
         rate = np.interp(c, self.mid, self.rate[which])
         yrs = np.asarray(year, float)
-        mean_t1 = sum(self._drift(rate, c, np.full_like(c, y)) * n
-                      for y, n in zip(self.t1_years, self.t1_w)) / self.t1_w.sum()
-        return np.where(ok, self._drift(rate, c, yrs) - mean_t1, 0.0)
+        if reference == "T1":
+            base = sum(self._drift(rate, c, np.full_like(c, y)) * n
+                       for y, n in zip(self.t1_years, self.t1_w)) / self.t1_w.sum()
+        else:
+            base = self._drift(rate, c, np.full_like(c, float(reference)))
+        return np.where(ok, self._drift(rate, c, yrs) - base, 0.0)

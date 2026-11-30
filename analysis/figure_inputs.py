@@ -20,6 +20,9 @@ Stock and stock change (absolute; exposed to any drift the correction misses), d
   region x biome, else biome (same hierarchy as the DiD). stock_t1 = area x T1 mean;
   stock_change = area x (T2 - T1). 95% CI: bootstrap over PAs with own values, imputation redone.
 
+Carbon (Laura, 2026-11-30): every Tg/Pg biomass column also as carbon, *_TgC / *_PgC = biomass x
+CARBON_FRACTION (0.49, as in the 2023 paper's 61.43 Pg C for GEDI-domain PAs).
+
 Outputs: summary_{global,country,continent,biome,continent_biome}.csv, boot_{country,global}.csv,
 pa_table.csv.
 """
@@ -30,6 +33,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+CARBON_FRACTION = 0.49  # biomass -> carbon, as in the 2023 paper (Laura, 2026-11-30)
 AGBD = ["agbd", "agbd_c", "agbd_c_lo", "agbd_c_hi"]
 LEVELS = [("biome", "iso3"), ("region", "biome"), ("biome",)]
 MIN_CELLS, MIN_STRATUM, N_BOOT = 10, 5, 1000
@@ -139,6 +143,8 @@ def summarise(t, by):
             r["stock_t1_Tg"] = np.nansum(a * g.stock_t1_mean) / 1e6
             r["stock_change_Tg"] = np.nansum(a * g.stock_change_mean) / 1e6
             r["avoided_loss_Tg"] = np.nansum(a * g.did_used) / 1e6
+            for k in ("stock_t1", "stock_change", "avoided_loss"):
+                r[f"{k}_TgC"] = r[f"{k}_Tg"] * CARBON_FRACTION
             r["pct_area_stock_own"] = 100 * a[(g.stock_source == "own").to_numpy()].sum() / r["area_ha"] \
                 if r["area_ha"] else np.nan
         rows.append(r)
@@ -201,15 +207,20 @@ def main():
         tot_c.rename(columns={"group": "iso3"}), on=["metric", "iso3"])
     assert np.allclose(c.avoided_loss_Tg, c.total_tg_all, rtol=1e-6, atol=1e-6), "country avoided loss mismatch"
 
-    pd.concat(boots_c, ignore_index=True).to_csv(os.path.join(a.out, "boot_country.csv"), index=False)
-    pd.DataFrame(boots_g).to_csv(os.path.join(a.out, "boot_global.csv"), index=False)
+    bcs, bgs = pd.concat(boots_c, ignore_index=True), pd.DataFrame(boots_g)
+    for d, unit in ((bcs, "Tg"), (bgs, "Pg")):
+        for c in [c for c in d.columns if c.endswith((f"_{unit}_lo", f"_{unit}_hi"))]:
+            d[c.replace(f"_{unit}_", f"_{unit}C_")] = d[c] * CARBON_FRACTION
+    bcs.to_csv(os.path.join(a.out, "boot_country.csv"), index=False)
+    bgs.to_csv(os.path.join(a.out, "boot_global.csv"), index=False)
     keep = ["pa_id", "metric", "iso3", "continent", "biome", "area_scaled_ha", "matched", "qualifies", "source",
             "smd_agbd_t1", "pa_t1", "change_pa", "change_ctl", "did", "did_used",
             "stock_t1_mean", "stock_change_mean", "stock_source", "n_cells_t1", "n_cells_t2"]
     t[keep].to_csv(os.path.join(a.out, "pa_table.csv"), index=False)
-    print(g.loc[metrics, ["did_mean", "stock_t1_Tg", "stock_change_Tg", "avoided_loss_Tg", "pct_area_stock_own"]]
+    print(g.loc[metrics, ["did_mean", "stock_t1_Tg", "stock_t1_TgC", "stock_change_Tg", "stock_change_TgC",
+                          "avoided_loss_Tg", "avoided_loss_TgC", "pct_area_stock_own"]]
           .round(2).to_string())
-    print(pd.DataFrame(boots_g).round(3).to_string(index=False))
+    print(bgs.round(3).to_string(index=False))
     print(f"checks passed; wrote {a.out}/")
 
 
