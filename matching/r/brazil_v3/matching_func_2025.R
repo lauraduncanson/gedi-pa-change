@@ -18,6 +18,24 @@ foreach_rbind <- function(d1, d2) {
 }
 
 #--------------------------------------------------------------------------------
+# gedi-pa-change patch (v7): propensity model choice. ps_model is set in the step 4 script:
+#   "linear" (default) = her code: glm() without family (Gaussian, a linear probability model),
+#                        match_on(model) with no caliper. Reproduces v6 exactly.
+#   "logit"            = family = binomial; match_on uses the linear predictor (logit scale),
+#                        standardised by its SD, with a caliper of 0.2 SD. The range pre-filter
+#                        in propensity_filter() is unchanged (a range on a monotone transform of
+#                        the score keeps the same cells on either scale).
+ps_glm <- function(f, data) {
+  if (identical(get0("ps_model", ifnotfound = "linear"), "logit")) glm(f, data = data, family = binomial())
+  else glm(f, data = data)
+}
+ps_match_on <- function(model, data) {
+  if (identical(get0("ps_model", ifnotfound = "linear"), "logit"))
+    match_on(model, data = data, caliper = 0.2, standardization.scale = sd)
+  else match_on(model, data = data)
+}
+
+#--------------------------------------------------------------------------------
 match_wocat <- function(df, pid) {
 
   options("optmatch_max_problem_size"=Inf)
@@ -56,7 +74,7 @@ match_wocat <- function(df, pid) {
                                          d2road, d2city, tt2city, popden, popcnt, gedi_l4b) 
                     # gedi-pa-change patch: ps_formula (set in the step 4 script) replaces the
                     # hard-coded formula here and below; identical for covariates = with_l4b.
-                    ps_A <- glm(ps_formula, data = dat)
+                    ps_A <- ps_glm(ps_formula, data = dat)
                     dat$propensity_scoreA <- fitted(ps_A)
                     f <- ps_formula
                     this_d <- bind_cols(this_d, propensity_scoreA=dat$propensity_scoreA)
@@ -87,8 +105,8 @@ match_wocat <- function(df, pid) {
                       if (nlevels(this_d$l4b_class) >= 2) f <- update(f, ~ . + strata(l4b_class))
                     }
                     if (nrow(d_wocat) > 2) {
-                      model <- glm(f, data=this_d)
-                      dists <- match_on(model, data=this_d)  #***NEED PROPENSITY SCORE BEFORE HERE
+                      model <- ps_glm(f, data=this_d)
+                      dists <- ps_match_on(model, data=this_d)  #***NEED PROPENSITY SCORE BEFORE HERE
                     } else {
                       # Use Mahalanobis distance if there aren't enough points to run a glm
                       dists <- match_on(f, data=this_d)
@@ -125,8 +143,8 @@ match_wocat <- function(df, pid) {
                       # rbind then failed ("numbers of columns of arguments do not match"): across PAs the
                       # whole job failed, and within a PA tryCatch silently dropped the rest of the chunk.
                       # Compute it the same way here (glm on the same formula, fitted values).
-                      ps_A_fb <- glm(ps_formula, data = this_d)
-                      this_d$propensity_scoreA <- predict(ps_A_fb, newdata = this_d)
+                      ps_A_fb <- ps_glm(ps_formula, data = this_d)
+                      this_d$propensity_scoreA <- predict(ps_A_fb, newdata = this_d, type = "response")  # = fitted(), as in the main branch
                       f <- ps_formula
                       if (nlevels(this_d$land_cover) >= 2) {
                         f <- update(f, ~ . + strata(land_cover))
@@ -149,8 +167,8 @@ match_wocat <- function(df, pid) {
                         if (nlevels(this_d$l4b_class) >= 2) f <- update(f, ~ . + strata(l4b_class))
                       }
                       if (nrow(d_wocat) > 2) {
-                        model <- glm(f, data=this_d)
-                        dists <- match_on(model, data=this_d)
+                        model <- ps_glm(f, data=this_d)
+                        dists <- ps_match_on(model, data=this_d)
                       } else {
                         dists <- match_on(f, data=this_d)
                       }
@@ -210,7 +228,7 @@ propensity_filter <- function(pa_df, d_control_local) {
   d_all$status <- ifelse(d_all$status==TRUE,1,0)
   
   #calculate the propensity scores & filter out controls not overlapping w/ treatment propensity scores
-  ps <- glm(ps_formula, data = d_all)  # gedi-pa-change patch: was the hard-coded formula
+  ps <- ps_glm(ps_formula, data = d_all)  # gedi-pa-change patch: was the hard-coded formula
   # boxplot(ps) # check the distribution of propensity scores for treatment and controls
   # filter out the controls with propensity scores outside of the overlapping region
   d_all$propensity_score <- fitted(ps)

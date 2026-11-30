@@ -10,6 +10,7 @@ collect matches and run the per-country DiD.
   python dps/global_matching.py collect              # download per-PA matches of successful jobs
   python dps/global_matching.py did                  # did_country.py per country -> results/global_did/<ISO3>/
   python dps/global_matching.py did --cells output/gedi_pa_change_cells_drift_v1_combined.parquet --out results/global_did_drift_v1
+  python dps/global_matching.py --ps-model logit submit --units BRA_09 ...   # propensity-model comparison (v7, logistic)
 
 Jobs: process 250 (v5), continuous L4B, 32 cores on maap-dps-worker-32vcpu-64gb; units are split into parts
 (same matches) by PA cells (PART_CELLS) and by PAs x controls (PART_WORK), whichever needs more.
@@ -35,6 +36,11 @@ MAX_PARTS = 16
 PLAN = "output/global_matching_plan.csv"
 JOBS = "dps/global_matching_jobs.csv"
 WORK = os.environ.get("GLOBAL_MATCH_WORK", "output/global_matches")
+# Propensity-model comparison (CLAUDE.md, "Matching: propensity model"): --ps-model logit submits to
+# v7 with ps_model=logit and keeps its own job log and match folder; linear = the v6 run above.
+LOGIT = dict(PROCESS_ID=os.environ.get("GLOBAL_MATCH_V7_PROCESS", ""), JOBS="dps/global_matching_jobs_logit.csv",
+             WORK="output/global_matches_logit")
+EXTRA_INPUTS = {}
 
 
 def manifest():
@@ -92,7 +98,8 @@ def submit(a):
             w.writerow(["unit", "part", "job_id", "http_status", "submitted_at"])
         for k, (u, part) in enumerate(todo, 1):
             r = maap.submit_job(process_id=PROCESS_ID, queue=QUEUE, tag=f"gedi-pa-change-global-{u}-{part.replace('/', 'of')}",
-                                inputs={"region": u, "covariates": "with_l4b", "n_cores": "32", "part": part, "input_prefix": PREFIX})
+                                inputs={"region": u, "covariates": "with_l4b", "n_cores": "32", "part": part, "input_prefix": PREFIX,
+                                        **EXTRA_INPUTS})
             body = r.json() if r.status_code in (200, 201, 202) else {}
             jid = body.get("jobID") or body.get("id") or ""
             if not jid:
@@ -171,6 +178,7 @@ def did(a):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--ps-model", choices=["linear", "logit"], default="linear")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan")
     s = sub.add_parser("submit"); s.add_argument("--units", nargs="*", default=[]); s.add_argument("--all", action="store_true")
@@ -180,6 +188,12 @@ def main():
     d.add_argument("--cells", default="output/gedi_pa_change_cells_combined.parquet")
     d.add_argument("--out", default="results/global_did")
     a = ap.parse_args()
+    if a.ps_model == "logit":
+        global PROCESS_ID, JOBS, WORK, EXTRA_INPUTS
+        if not LOGIT["PROCESS_ID"] and a.cmd == "submit" and not a.dry_run:
+            sys.exit("set GLOBAL_MATCH_V7_PROCESS to the v7 process id")
+        PROCESS_ID, JOBS, WORK = LOGIT["PROCESS_ID"], LOGIT["JOBS"], LOGIT["WORK"]
+        EXTRA_INPUTS = {"ps_model": "logit"}
     {"plan": plan, "submit": submit, "status": status, "collect": collect, "did": did}[a.cmd](a)
 
 

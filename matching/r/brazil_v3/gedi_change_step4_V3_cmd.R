@@ -28,7 +28,7 @@
 #-------------------------------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 5) {
-  stop("Usage: Rscript gedi_change_step4_V3_cmd.R <iso3> <with_l4b|no_l4b> <n_cores> <in_dir> <out_dir> [i/n]",
+  stop("Usage: Rscript gedi_change_step4_V3_cmd.R <iso3> <with_l4b|no_l4b> <n_cores> <in_dir> <out_dir> [i/n] [linear|logit]",
        call. = FALSE)
 }
 
@@ -38,6 +38,10 @@ n_cores    <- as.integer(args[3])
 in_dir     <- args[4]
 out_dir    <- args[5]
 part       <- if (length(args) >= 6) args[6] else "1/1"
+# gedi-pa-change patch (v7): propensity model, "linear" (her code, default) or "logit"
+# (binomial, matching on the logit with a 0.2 SD caliper); see ps_glm() in matching_func_2025.R
+ps_model   <- if (length(args) >= 7) args[7] else "linear"
+if (!ps_model %in% c("linear", "logit")) stop("ps_model must be linear or logit")
 if (!covariates %in% c("with_l4b", "no_l4b", "l4b_classes")) stop("covariates must be with_l4b, no_l4b or l4b_classes")
 # gedi-pa-change patch: exact matching within L4B classes (used in matching_func_2025.R)
 l4b_strata <- covariates == "l4b_classes"
@@ -53,6 +57,7 @@ ps_formula <- as.formula(paste("status ~", paste(ps_covars, collapse = " + ")))
 cat("=== GEDI change step 4: matching ===\n")
 cat("iso3:      ", iso3, "\n")
 cat("covariates:", covariates, "\n")
+cat("ps_model:  ", ps_model, "\n")
 cat("formula:   ", deparse(ps_formula, width.cutoff = 500L), "\n")
 cat("n_cores:   ", n_cores, "\n")
 cat("part:      ", part, "\n\n")
@@ -143,7 +148,8 @@ if (length(remaining_ids) > 0) {
     .combine  = rbind,
     .packages = c("dplyr", "tidyr", "optmatch"),
     .export   = c("propensity_filter", "match_wocat", "foreach_rbind",
-                  "f.path", "iso3", "ps_formula", "l4b_strata")
+                  "f.path", "iso3", "ps_formula", "l4b_strata",
+                  "ps_model", "ps_glm", "ps_match_on")
   ) %dopar% {
  
     id_pa <- remaining_ids[i]
