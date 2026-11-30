@@ -41,32 +41,44 @@ REGIONS = {1: "Europe", 2: "North Asia", 3: "Australasia", 4: "Africa",
            5: "South Asia", 6: "South America", 7: "North America"}
 
 
-def load(dist_dir, cells):
+def load(dist_dir, cells, metrics):
+    """Per-cell sufficient statistics, aggregated in DuckDB (the footprints themselves do not fit in
+    memory for large countries): shots -> (cell_id, k, epoch) with count and sum per metric, using
+    the same stratum and timing rules as before; pixels -> per-cell disturbed / prior counts."""
     con = duckdb.connect()
+    con.sql("SET memory_limit = '8GB'; SET preserve_insertion_order = false;")
     con.register("m", pd.DataFrame({"cell_id": np.unique(cells)}))
     sp = os.path.join(dist_dir, "**", "shots_dist_*.parquet")
     cp = os.path.join(dist_dir, "**", "cells_dist_*.parquet")
-    shots = con.sql(f"SELECT s.* FROM read_parquet('{sp}', union_by_name=true) s JOIN m USING (cell_id)").df()
+    cols = set(con.sql(f"SELECT * FROM read_parquet('{sp}', union_by_name=true) LIMIT 0").columns)
+    metrics = [x for x in metrics if x in cols]
+    aggs = ", ".join(f"count({x}) AS n_{x}, sum({x}) AS s_{x}" for x in metrics)
+    # k: undisturbed / recovering, or the disturbance type; disturbed footprints only when the
+    # shot is T1 before the event or T2 after it (same-year and other combinations excluded)
+    st = con.sql(f"""
+        SELECT cell_id, CASE WHEN fp_class = 'disturbed' THEN coalesce(dist_type, 'defor') ELSE fp_class END AS k,
+               epoch, {aggs}, count(*) AS n_all
+        FROM read_parquet('{sp}', union_by_name=true) JOIN m USING (cell_id)
+        WHERE fp_class <> 'disturbed' OR (epoch = 'T1' AND timing = 'before') OR (epoch = 'T2' AND timing = 'after')
+        GROUP BY 1, 2, 3""").df()
+    cls = con.sql(f"""SELECT fp_class, count(*) n FROM read_parquet('{sp}', union_by_name=true) JOIN m USING (cell_id)
+                      GROUP BY 1""").df()
     pix = con.sql(f"""SELECT cell_id, sum(n_pix) n_pix, sum(n_defor) n_defor, sum(n_degr) n_degr,
                       sum(n_prior) n_prior FROM read_parquet('{cp}') c JOIN m USING (cell_id)
                       GROUP BY cell_id""").df()
-    return shots, pix
+    return st, pix, metrics, dict(zip(cls.fp_class, cls.n))
 
 
-def unit_stats(matches, shots, pix, metrics):
+def unit_stats(matches, st, pix, metrics):
     """Sufficient statistics per PA x status: pixel sums and per-stratum/period (n, sum)."""
     u = matches[["pa_id", "status", "cell_id"]].drop_duplicates()
     px = u.merge(pix, on="cell_id").groupby(["pa_id", "status"])[["n_pix", "n_defor", "n_degr", "n_prior"]].sum()
-    s = shots.copy()
-    s["k"] = np.where(s.fp_class == "disturbed", s.dist_type.fillna("defor"), s.fp_class)
-    use = (s.fp_class != "disturbed") | ((s.epoch == "T1") & (s.timing == "before")) | \
-          ((s.epoch == "T2") & (s.timing == "after"))
-    s = s[use]
-    j = u.merge(s, on="cell_id")
+    j = u.merge(st, on="cell_id")
     agg = {}
     for m in metrics:
-        g = j.dropna(subset=[m]).groupby(["pa_id", "status", "k", "epoch"])[m].agg(["size", "sum"])
-        agg[m] = g
+        g = j.groupby(["pa_id", "status", "k", "epoch"])[[f"n_{m}", f"s_{m}"]].sum()
+        g.columns = ["size", "sum"]
+        agg[m] = g[g["size"] > 0]
     return px, agg
 
 
@@ -136,11 +148,9 @@ def summarise(res):
 
 def run_country(a):
     m = add_cell_id(read_matches(a.matches, a.iso3))
-    shots, pix = load(a.dist_dir, m.cell_id.to_numpy())
-    print(f"{a.iso3}: {len(shots):,} labelled footprints in matched cells; "
-          f"{shots.fp_class.value_counts().to_dict()}")
-    metrics = [x for x in a.metrics if x in shots.columns]
-    px, agg = unit_stats(m, shots, pix, metrics)
+    st, pix, metrics, cls = load(a.dist_dir, m.cell_id.to_numpy(), a.metrics)
+    print(f"{a.iso3}: {sum(cls.values()):,} labelled footprints in matched cells; {cls}")
+    px, agg = unit_stats(m, st, pix, metrics)
     attrs = read_attrs(a.attributes)
     ci = attrs[attrs.iso3 == a.iso3]
     area, pa_area = ci.forest_area_ha.sum(), ci.pa_area_ha.sum()
