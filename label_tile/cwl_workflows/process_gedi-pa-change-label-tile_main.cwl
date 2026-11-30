@@ -63,12 +63,13 @@ s:contributor:
   s:name: Laura Duncanson
 s:citation: https://github.com/lauraduncanson/gedi-pa-change.git
 s:codeRepository: https://github.com/lauraduncanson/gedi-pa-change.git
-s:commitHash: 9db80c46fceb909de24f4b0aa64c1345288c6cd8
+s:commitHash: 34c3dc89472b39404befc5556ecf93c3eecbba75
 s:dateCreated: 2026-11-30
 s:license: https://raw.githubusercontent.com/lauraduncanson/gedi-pa-change/refs/heads/main/LICENSE
 s:softwareVersion: 1.0.0
-s:version: v1
-s:releaseNotes: None
+s:version: v2
+s:releaseNotes: v2 = v1 code with libexpat1 in the image (v1 image failed to import
+  rasterio on DPS)
 s:keywords: ogc, gedi, disturbance
 $namespaces:
   s: https://schema.org/
