@@ -7,7 +7,7 @@ citation: https://github.com/lauraduncanson/gedi-pa-change.git
 author: lauraiduncanson
 contributor: lauraiduncanson, leitoldv
 license: https://raw.githubusercontent.com/lauraduncanson/gedi-pa-change/refs/heads/main/LICENSE
-release_notes: None
+release_notes: "v7 adds ps_model (linear = v6 matches; logit = binomial, logit-scale caliper 0.2 SD)"
 run_command: run_matching.sh
 ram_min: 16384 # mebibytes
 cores_min: 4
