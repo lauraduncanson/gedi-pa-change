@@ -92,7 +92,8 @@ def status(a):
     st = {}
     for t, r in rows.items():
         try:
-            st[t] = maap.get_job_status(r["job_id"]).json().get("status", "unknown")
+            resp = maap.get_job_status(r["job_id"])
+            st[t] = resp.json().get("status", "unknown") if resp.status_code == 200 else "unknown"
         except Exception:
             st[t] = "unknown"
     counts = {}

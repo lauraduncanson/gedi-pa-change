@@ -1,13 +1,13 @@
 algorithm_description: Footprint-level disturbance labels (JRC TMF v1.2025 + UMD GFC lossyear, 0.5 ha patch filter, 2-of-9 rule) for one 1-degree tile of drift-corrected GEDI shots, plus per-1 km-cell disturbed-pixel counts.
 algorithm_name: gedi-pa-change-label-tile
-algorithm_version: v1
+algorithm_version: v2
 keywords: ogc, gedi, disturbance
 code_repository: https://github.com/lauraduncanson/gedi-pa-change.git
 citation: https://github.com/lauraduncanson/gedi-pa-change.git
 author: Laura Duncanson
 contributor: Laura Duncanson
 license: https://raw.githubusercontent.com/lauraduncanson/gedi-pa-change/refs/heads/main/LICENSE
-release_notes: None
+release_notes: v2 = v1 code with libexpat1 in the image (v1 image failed to import rasterio on DPS)
 run_command: label_tile.py
 ram_min: 8192 # mebibytes
 cores_min: 2
