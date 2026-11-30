@@ -7,6 +7,7 @@ Design: CLAUDE.md, "PAs without a valid counterfactual" and "Totals".
   python analysis/totals.py attrs --wdpa <wdpa2025_ease2.gpkg> --biomes <wwf_biomes.tif> \
       --regions <GEDI_ANCI_CONTINENT_r1000m_EASE2.0_UMD_v5.tif> --cell-pa output/cell_pa.parquet \
       --out output/totals_pa_attrs.parquet
+  python analysis/totals.py forest --pft <GEDI_ANCI_PFT_r1000m_EASE2.0_UMD_v6.tif>   # adds forest_frac, forest_area_ha
   # 2. measured / imputed DiD, means and totals
   python analysis/totals.py run --attrs output/totals_pa_attrs.parquet --did results/global_did \
       --out results/totals                      # headline, |SMD| <= 0.25
@@ -55,6 +56,7 @@ REGIONS = {1: "Europe", 2: "North Asia", 3: "Australasia", 4: "Africa", 5: "Sout
 SMD_MAX, MIN_STRATUM, N_BOOT = 0.25, 5, 1000
 LEVELS = [("biome_country", ["biome", "iso3"]), ("region_biome", ["region", "biome"]), ("biome", ["biome"])]
 BATCH = 20_000
+FOREST_PFT = (1, 2, 3, 4)  # GEDI PFT: evergreen/deciduous needleleaf/broadleaf trees
 
 
 # ---------------------------------------------------------------- attributes
@@ -135,6 +137,25 @@ def attrs(a):
     out.to_parquet(a.out, index=False)
     print(f"wrote {a.out}: {len(out):,} PAs, {out.area_ha.sum() / 1e6:.1f} Mha before / "
           f"{out.area_scaled_ha.sum() / 1e6:.1f} Mha after removing overlaps ({time.time() - t0:.0f} s)")
+
+
+def forest(a):
+    """Add forest_frac and forest_area_ha to the attributes table: PA area (dissolved, overlaps
+    removed) x share of the PA's 1 km GEDI cells (centre inside) whose GEDI PFT is forest (1-4)."""
+    at = pd.read_parquet(a.attrs)
+    con = duckdb.connect()
+    con.register("u", pd.DataFrame({"WDPAID": at.pa_id.values}))
+    cp = con.sql(f"SELECT DISTINCT cell_id, WDPAID FROM read_parquet('{a.cell_pa}') JOIN u USING (WDPAID)").df()
+    with rasterio.open(a.pft) as r:
+        pft = r.read(1)
+    cp["forest"] = np.isin(pft[cp.cell_id.values // NCOLS, cp.cell_id.values % NCOLS], FOREST_PFT)
+    del pft
+    frac = cp.groupby("WDPAID").forest.mean()
+    at["forest_frac"] = at.pa_id.map(frac).fillna(0.0)
+    at["forest_area_ha"] = at.area_scaled_ha * at.forest_frac
+    at.to_parquet(a.attrs, index=False)
+    print(f"{a.attrs}: forest area {at.forest_area_ha.sum() / 1e6:.1f} Mha of {at.area_scaled_ha.sum() / 1e6:.1f} Mha PA area "
+          f"({(at.forest_frac > 0).sum():,} of {len(at):,} PAs with forest cells)")
 
 
 # ---------------------------------------------------------------- DiD, imputation, totals
@@ -276,13 +297,16 @@ def main():
     s.add_argument("--wdpa", required=True); s.add_argument("--biomes", required=True)
     s.add_argument("--regions", required=True); s.add_argument("--cell-pa", default="output/cell_pa.parquet")
     s.add_argument("--out", default="output/totals_pa_attrs.parquet"); s.add_argument("--tmp", default=None)
+    fo = sub.add_parser("forest")
+    fo.add_argument("--attrs", default="output/totals_pa_attrs.parquet"); fo.add_argument("--cell-pa", default="output/cell_pa.parquet")
+    fo.add_argument("--pft", required=True, help="GEDI_ANCI_PFT_r1000m_EASE2.0_UMD_v6.tif")
     r = sub.add_parser("run")
     r.add_argument("--attrs", default="output/totals_pa_attrs.parquet"); r.add_argument("--did", default="results/global_did")
     r.add_argument("--out", default="results/totals")
     r.add_argument("--smd-max", type=float, default=SMD_MAX,
                    help="T1 AGBD balance threshold (headline 0.25; sensitivity 0.1 and 0.5)")
     a = ap.parse_args()
-    {"attrs": attrs, "run": run}[a.cmd](a)
+    {"attrs": attrs, "forest": forest, "run": run}[a.cmd](a)
 
 
 if __name__ == "__main__":
