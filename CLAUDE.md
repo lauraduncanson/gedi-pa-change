@@ -98,6 +98,18 @@ Do not change the drift table, the L4A model files or the overrides without aski
 - **Not corrected:** PAI, FHD and L2B cover (missed ground biases them too). Lead with RH98 and
   AGBD for change; treat L2B metrics as uncorrected.
 - Hub test, tile S03_W060 (Amazon): 85,091 shots recomputed, mismatch 0.0.
+- **Laser / incidence / RH50 checks (Laura, 2026-11-30): keep drift-v1 (pooled table, uniform shift to
+  every RH) for AGU.** Same 579 drift tiles re-read with `laser` (beams 5,6 = L56; 8,11 = L811) and
+  1-degree incidence bins (90 - local beam elevation) in the stats (`results/ground_drift_energy/`,
+  `analysis/ground_drift_incidence.py`, `drift_correction.py fit --by laser` / `within=`). Lasers drift
+  alike at 90-100% cover (excess ~0.09 m/yr); L811 drifts ~0.03 m/yr more at 50-90%, but both lasers
+  have ~50% of shots in each epoch, so the per-laser corrections average to the pooled one within ~1 cm.
+  Incidence rose from 2.2 deg (T1) to 4.4 deg (T2); effect on ground ~0.01-0.03 m/deg, and holding it
+  fixed leaves the dense-cover drift unchanged. RH50 falls ~0.03-0.1 m/yr less than RH98 above 70%
+  cover (larger for L811, so partly instrumental; real drought loss not excluded): the uniform shift may
+  over-correct RH50, up to ~2 Mg/ha AGBD in dense Amazon forest (`rh_profile_recompute.py` gives the
+  sensitivity to a restored ground-energy fraction g). L2B rg/(rg+rv) cannot estimate g (rg is measured
+  around the detected ground). Report these as sensitivity notes, not corrections.
 
 ## Repo layout
 

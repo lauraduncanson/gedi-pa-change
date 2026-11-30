@@ -55,7 +55,12 @@ COVER_BINS = [0, 10, 30, 50, 70, 80, 90, 101]
 MAX_ABS_RESIDUAL = 50.0  # m; drops DEM voids, water, clouds and gross ground errors
 
 
-KEYS = ["region_class", "pft_class", "cover_bin", "yr", "epoch", "gentle"]
+KEYS = ["region_class", "pft_class", "cover_bin", "yr", "epoch", "gentle", "laser", "inc_bin"]
+# Incidence angle (deg off nadir) = 90 - local beam elevation (L2B, radians); 1-degree bins.
+INC_BINS = [0, 1, 2, 3, 4, 5, 6, 90]
+# The four power beams come from two lasers, each dithered across two tracks:
+# beam_l2a 5, 6 (BEAM0101, BEAM0110) = laser "L56"; 8, 11 (BEAM1000, BEAM1011) = laser "L811".
+LASER = {5: "L56", 6: "L56", 8: "L811", 11: "L811"}
 
 
 def read_tile(tile, windows, manifest, max_slope, sample_frac, mem_limit):
@@ -83,6 +88,9 @@ def read_tile(tile, windows, manifest, max_slope, sample_frac, mem_limit):
              elev_lowestmode_l2a - digital_elevation_model_l2a AS residual,
              digital_elevation_model_l2a AS dem,
              sensitivity_l2a AS sensitivity,
+             90 - degrees(geolocation_local_beam_elevation_l2b) AS incidence,
+             CASE WHEN {E.L2B_OK} AND rg_l2b + rv_l2b > 0
+                  THEN rg_l2b / (rg_l2b + rv_l2b) END AS gfrac,
              rh_l2a[99] AS rh98, rh_l2a[51] AS rh50
       FROM read_parquet([{flist}], union_by_name=true)
       WHERE {E.BASE_FILTER}
@@ -98,14 +106,23 @@ def read_tile(tile, windows, manifest, max_slope, sample_frac, mem_limit):
     if df.empty:
         return None
     df["tile_id"] = tile
+    df["laser"] = df.beam.map(LASER)
+    df["inc_bin"] = pd.cut(df.incidence, INC_BINS, right=False,
+                           labels=[f"{lo}-{hi}" if hi < 90 else f"{lo}+" for lo, hi in
+                                   zip(INC_BINS[:-1], INC_BINS[1:])]).astype(str)
     df = add_slope(df)
     df["cover_bin"] = cover_bins(df.cover)
     df["gentle"] = df.slope_deg < max_slope
     df["r2"] = df.residual ** 2
+    # Also per stratum: RH50/RH98 sums (their heights above TanDEM-X = residual + RH), and the
+    # L2B ground-energy fraction rg / (rg + rv) (L2B-quality shots only: n_g, s_g).
+    df["has_g"] = df.gfrac.notna().astype(int)
     stats = (df.groupby(KEYS, observed=True)
-               .agg(n=("residual", "size"), s=("residual", "sum"), ss=("r2", "sum"))
+               .agg(n=("residual", "size"), s=("residual", "sum"), ss=("r2", "sum"),
+                    s_rh50=("rh50", "sum"), s_rh98=("rh98", "sum"),
+                    n_g=("has_g", "sum"), s_g=("gfrac", "sum"))
                .reset_index().assign(tile_id=tile))
-    sample = df.sample(frac=sample_frac, random_state=0).drop(columns=["t", "r2"])
+    sample = df.sample(frac=sample_frac, random_state=0).drop(columns=["t", "r2", "has_g"])
     return stats, sample
 
 
