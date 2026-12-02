@@ -208,8 +208,19 @@ def main():
     ap.add_argument("--out", default="output")
     ap.add_argument("--manifest", default=f"{ROOT}/manifest.txt")
     ap.add_argument("--no-shots", action="store_true", help="skip the shot-level file")
+    ap.add_argument("--leafoff-rule", "--leafoff_rule", dest="leafoff_rule", choices=["eq0", "keep_fill"], default="eq0",
+                    help="eq0 (rule used so far): leaf_off_flag = 0 for every shot, which also drops flag 255 "
+                         "(no phenology retrieved). keep_fill (Laura, 2026-12-01; under test): keep flag-255 shots "
+                         "everywhere; evergreen PFTs (1 ENT, 2 EBT) ignore the flag; other PFTs drop flag 1 only.")
     a = ap.parse_args()
-    summary = dict(tile=a.tile, n_files=0, n_shots=0, n_T1=0, n_T2=0, n_cell_rows=0)
+    if a.leafoff_rule == "keep_fill":
+        global BASE_FILTER
+        BASE_FILTER = BASE_FILTER.replace(
+            "land_cover_data_leaf_off_flag_l2a = 0",
+            "(land_cover_data_pft_class_l2a IN (1, 2) OR land_cover_data_leaf_off_flag_l2a <> 1)")
+        assert "IN (1, 2)" in BASE_FILTER
+    summary = dict(tile=a.tile, n_files=0, n_shots=0, n_T1=0, n_T2=0, n_cell_rows=0,
+                   leafoff_rule=a.leafoff_rule)
 
     def finish():
         with open(os.path.join(a.out, f"summary_{a.tile}.json"), "w") as f:

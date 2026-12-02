@@ -28,13 +28,16 @@ def main():
     ap.add_argument("--done-dir", default=C.DPS_OUTPUT)
     ap.add_argument("--resubmit", action="store_true", help="also submit tiles already in jobs.csv")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--leafoff-rule", choices=["eq0", "keep_fill"],
+                    help="pass leafoff_rule to the job (algorithm versions from leafoff-v1 on need it)")
+    ap.add_argument("--jobs-csv", default=C.JOBS_CSV, help="job log (default dps/jobs.csv)")
     a = ap.parse_args()
 
     tiles = a.tiles or C.all_tiles(a.manifest)
     done = C.done_tiles(a.done_dir)
     submitted = set()
-    if os.path.exists(C.JOBS_CSV) and not a.resubmit:
-        with open(C.JOBS_CSV) as f:
+    if os.path.exists(a.jobs_csv) and not a.resubmit:
+        with open(a.jobs_csv) as f:
             submitted = {r["tile"] for r in csv.DictReader(f)}
     todo = [t for t in tiles if t not in done and t not in submitted]
     if a.limit:
@@ -46,14 +49,14 @@ def main():
 
     from maap.maap import MAAP
     maap = MAAP()
-    new = not os.path.exists(C.JOBS_CSV)
-    os.makedirs(os.path.dirname(C.JOBS_CSV), exist_ok=True)
-    with open(C.JOBS_CSV, "a", newline="") as f:
+    new = not os.path.exists(a.jobs_csv)
+    os.makedirs(os.path.dirname(a.jobs_csv), exist_ok=True)
+    with open(a.jobs_csv, "a", newline="") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["tile", "job_id", "http_status", "submitted_at"])
+            w.writerow(["tile", "job_id", "http_status", "submitted_at"] + (["leafoff_rule"] if a.leafoff_rule else []))
         for i, t in enumerate(todo, 1):
-            r = maap.submit_job(process_id=a.process_id, inputs={"tile": t}, queue=a.queue,
+            r = maap.submit_job(process_id=a.process_id, inputs={"tile": t, **({"leafoff_rule": a.leafoff_rule} if a.leafoff_rule else {})}, queue=a.queue,
                                 dedup=True, tag=a.tag)
             # OGC execution responses call it "jobID"; keep "id" as a fallback.
             body = r.json() if r.status_code in (200, 201, 202) else {}
@@ -62,12 +65,12 @@ def main():
                 print(f"  {t}: accepted (202) but no job id in response; find it with maap.list_jobs()")
             elif not job_id:
                 print(f"  {t}: submission failed ({r.status_code}) {r.text[:200]}")
-            w.writerow([t, job_id, r.status_code, time.strftime("%Y-%m-%dT%H:%M:%S")])
+            w.writerow([t, job_id, r.status_code, time.strftime("%Y-%m-%dT%H:%M:%S")] + ([a.leafoff_rule] if a.leafoff_rule else []))
             f.flush()
             if i % 50 == 0:
                 print(f"  submitted {i}/{len(todo)}")
             time.sleep(0.2)
-    print(f"done; job ids recorded in {C.JOBS_CSV}")
+    print(f"done; job ids recorded in {a.jobs_csv}")
 
 
 if __name__ == "__main__":
