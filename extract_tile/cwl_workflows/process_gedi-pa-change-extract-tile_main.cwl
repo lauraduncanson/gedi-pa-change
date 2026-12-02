@@ -11,6 +11,12 @@ $graph:
       doc: Tile id in gedi-tiled-v3, e.g. S13_E028
       label: Tile id
       type: string
+    leafoff_rule:
+      doc: eq0 = leaf_off_flag 0 only (drift-v1 rule; drops flag 255); keep_fill =
+        keep flag 255, evergreen PFTs ignore the flag, others drop flag 1 (Laura,
+        2026-12-01)
+      label: Leaf-off rule (eq0 or keep_fill)
+      type: string
   outputs:
     out:
       type: Directory
@@ -20,6 +26,7 @@ $graph:
       run: '#main'
       in:
         tile: tile
+        leafoff_rule: leafoff_rule
       out:
       - outputs_result
 - class: CommandLineTool
@@ -40,6 +47,11 @@ $graph:
       inputBinding:
         position: 1
         prefix: --tile
+    leafoff_rule:
+      type: string
+      inputBinding:
+        position: 2
+        prefix: --leafoff_rule
   outputs:
     outputs_result:
       outputBinding:
@@ -53,11 +65,11 @@ s:contributor:
   s:name: lauraiduncanson
 s:citation: https://github.com/lauraiduncanson/gedi-pa-change.git
 s:codeRepository: https://github.com/EDIT_ME/gedi-pa-change.git
-s:commitHash: 0b16014aaf7dce66054bb2bbc627f920c28f798f
-s:dateCreated: 2026-11-30
+s:commitHash: 4057e26a86000416a0c70e82062c0e718738d1d4
+s:dateCreated: 2026-12-02
 s:license: https://raw.githubusercontent.com/EDIT_ME/gedi-pa-change/refs/heads/main/LICENSE
 s:softwareVersion: 1.0.0
-s:version: drift-v1
+s:version: leafoff-v1
 s:releaseNotes: None
 s:keywords: ogc, gedi, protected areas
 $namespaces:
